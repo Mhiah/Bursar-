@@ -124,7 +124,7 @@ export async function storeReceipt(m: Morse, book: { publicationId: string; publ
     name: `${r.invoice}-${r.txHash.slice(2, 10)}`.toLowerCase(),
     bytes,
     contentType: "application/json",
-    upload: { epochs: 30, deletable: false },
+    upload: { epochs: 30, deletable: true },
   });
   return {
     entryId: entry.entryId,
