@@ -10,7 +10,8 @@
     "agent": "tsx src/agent/worker.ts",
     "agent:once": "tsx src/agent/worker.ts --once",
     "test:e2e": "tsx test/e2e-local.ts",
-    "mock": "node scripts/mock.mjs"
+    "mock": "node scripts/mock.mjs",
+    "walrus": "tsx scripts/walrus.mts"
   },
   "devDependencies": {
     "@types/node": "^22.10.1",
@@ -24,10 +25,14 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.133.0",
+    "@arcadiasystems/morse-sdk": "0.12.0",
     "@circle-fin/adapter-viem-v2": "^1.19.0",
     "@circle-fin/app-kit": "^1.16.0",
     "@circle-fin/cli": "1.2.1",
     "@electric-sql/pglite": "^0.2.15",
+    "@mysten/seal": "1.5.4",
+    "@mysten/sui": "2.39.1",
+    "@mysten/walrus": "1.2.39",
     "@types/react-dom": "^19.3.0",
     "@x402/core": "2.11.0",
     "@x402/evm": "2.11.0",

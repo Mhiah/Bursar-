@@ -6,3 +6,4 @@ node_modules
 *.tsbuildinfo
 .next-mock
 next-env.d.ts
+.walrus
