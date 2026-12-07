@@ -167,7 +167,18 @@ async function pay(invoice: string, amount: string) {
     save(s);
   }
   console.log("3/4  Storing the receipt on Walrus through Morse (can take a minute)...");
-  const stored = await storeReceipt(m, s.book, receipt);
+  let stored: Awaited<ReturnType<typeof storeReceipt>> | undefined;
+  for (let i = 1; !stored; i++) {
+    try {
+      stored = await storeReceipt(m, s.book, receipt);
+    } catch (e: any) {
+      console.log(`     Try ${i} failed: ${e?.message ?? e}${e?.cause ? `\n     Cause: ${e.cause?.message ?? e.cause}` : ""}`);
+      if (i >= 4) throw e;
+      receipt.storedAt = new Date().toISOString(); // fresh bytes for the retry
+      console.log("     Trying again in 10 seconds...");
+      await new Promise((r) => setTimeout(r, 10_000));
+    }
+  }
   s.receipts.push({ invoice, txHash, entryId: stored.entryId, blobId: stored.blobId, at: receipt.storedAt });
   save(s);
 
