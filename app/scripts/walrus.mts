@@ -56,6 +56,13 @@ const arcMainnet = defineChain({
 });
 const arcChain = MAIN ? arcMainnet : arcTestnet;
 const ARC_RPC = (MAIN ? process.env.ARC_RPC_URL : process.env.ARC_TESTNET_RPC_URL) || undefined;
+// Public Arc RPCs don't all keep old transactions, so lookups try each one in turn (same list as Bursar Admin).
+const ARC_RPCS = [
+  ...(ARC_RPC ? [ARC_RPC] : []),
+  ...(MAIN
+    ? ["https://rpc.mainnet.arc.io", "https://rpc.drpc.mainnet.arc.io", "https://rpc.blockdaemon.mainnet.arc.io", "https://rpc.quicknode.mainnet.arc.io", "https://arc.drpc.org"]
+    : ["https://rpc.testnet.arc.io"]),
+];
 /** USDC's ERC-20 interface on Arc (6 decimals). */
 const USDC = "0x3600000000000000000000000000000000000000" as const;
 const DIR = path.join(process.cwd(), ".walrus");
@@ -83,6 +90,21 @@ const save = (s: State) => {
 const arc = createPublicClient({ chain: arcChain, transport: http(ARC_RPC) });
 const arcTx = (h: string) => `${arcChain.blockExplorers.default.url}/tx/${h}`;
 const netName = MAIN ? "mainnet" : "testnet";
+/** Find a transaction on Arc, trying every RPC until one has it. Returns the receipt and its block. */
+async function findArcTx(hash: Hex) {
+  const misses: string[] = [];
+  for (const url of ARC_RPCS) {
+    const c = createPublicClient({ chain: arcChain, transport: http(url, { timeout: 20_000, retryCount: 1 }) });
+    try {
+      const rc = await c.getTransactionReceipt({ hash });
+      const block = await c.getBlock({ blockNumber: rc.blockNumber });
+      return { rc, block };
+    } catch (e: any) {
+      misses.push(`${new URL(url).host}: ${(e?.shortMessage ?? e?.message ?? String(e)).split("\n")[0]}`);
+    }
+  }
+  throw new Error(`No Arc ${netName} RPC could find ${hash}. Check it is an Arc ${netName} transaction hash (from the explorer, not a wallet address).\n  ${misses.join("\n  ")}`);
+}
 const usdc = (a: Hex) => arc.readContract({ address: USDC, abi: erc20Abi, functionName: "balanceOf", args: [a] });
 
 function addresses(s: State) {
@@ -238,13 +260,12 @@ async function receiptFor(invoice: string, txHash: string) {
   await checkSui(m);
 
   console.log(`1/2  Checking ${txHash} on Arc ${netName}...`);
-  const rc = await arc.getTransactionReceipt({ hash: txHash as Hex });
+  const { rc, block } = await findArcTx(txHash as Hex);
   if (rc.status !== "success") throw new Error(`That Arc transaction failed: ${arcTx(txHash)}`);
   const transfers = parseEventLogs({ abi: erc20Abi, logs: rc.logs, eventName: "Transfer" }).filter((l) => getAddress(l.address) === getAddress(USDC) && l.args.value > 0n);
   if (transfers.length === 0) throw new Error("That Arc transaction has no USDC payment in it.");
   const t = transfers[0];
   if (transfers.length > 1) console.log(`     It has ${transfers.length} USDC transfers; using the first one.`);
-  const block = await arc.getBlock({ blockNumber: rc.blockNumber });
   const amount = formatUnits(t.args.value, 6);
   console.log(`     ${amount} USDC from ${getAddress(t.args.from)} to ${getAddress(t.args.to)} in block ${rc.blockNumber}.`);
 
@@ -323,7 +344,7 @@ async function verify(blobId: string) {
   const { receipt: r, sha256 } = await readReceipt(blobId, NET);
   if ((r.network.name === "Arc Mainnet") !== MAIN) throw new Error(`This receipt is for ${r.network.name}. ${MAIN ? "Add --testnet." : "Leave out --testnet."}`);
   console.log(`Receipt from Walrus (sha256 ${sha256}):\n  ${r.invoice}, ${r.amount} ${r.currency}, from ${r.from} to ${r.to}`);
-  const rc = await arc.getTransactionReceipt({ hash: r.txHash as Hex });
+  const { rc } = await findArcTx(r.txHash as Hex);
   const t = parseEventLogs({ abi: erc20Abi, logs: rc.logs, eventName: "Transfer" }).find(
     (l) => getAddress(l.address) === getAddress(USDC) && getAddress(l.args.to) === getAddress(r.to),
   );
